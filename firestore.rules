@@ -1,0 +1,731 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Glassbox Custom Handicraft Marketplace
+// ===============================================================
+//
+// Edition: Cloud Firestore Standard Edition (Spark free plan)
+// Media:   Client-side compressed JPEG/WebP/PNG/GIF base64 data URLs
+//          stored inline with strict size bounds (< 1 MiB doc limit).
+//
+// Collection: users/{uid} (PRIVATE — contains PII email)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, == path uid, immutable)
+//   - email: string (required, <= 200, valid email format, matches auth token on create)
+//   - displayName: string (required, 1..80)
+//   - role: string (required, 'customer' | 'artisan')
+//   - isArtisan: bool (required)
+//   - craft: string (required, 0..100)
+//   - city: string (required, 0..100)
+//   - bio: string (required, 0..500)
+//   - avatarDataUrl: string | null (required, <= 250000, safe raster image data URL if non-null)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: makers/{uid} (PUBLIC storefront — NO email or PII)
+// Document ID: Firebase Auth UID
+// Note: No mutable rating/review/completed counters stored here so users
+//       cannot forge ratings or stats; compute aggregates from orders.
+// Fields:
+//   - uid: string (required, == path uid, immutable)
+//   - displayName: string (required, 1..80)
+//   - craft: string (required, 0..100)
+//   - city: string (required, 0..100)
+//   - bio: string (required, 0..500)
+//   - avatarDataUrl: string | null (required, <= 250000, safe raster image data URL if non-null)
+//   - updatedAt: timestamp (required)
+//
+// Collection: portfolioItems/{itemId} (PUBLIC gallery)
+// Document ID: Auto-generated ID
+// Fields:
+//   - ownerId: string (required, == auth.uid on create, immutable)
+//   - artisanName: string (required, 1..80)
+//   - title: string (required, 1..80)
+//   - category: string (required, one of 8 allowed categories)
+//   - description: string (required, 0..500)
+//   - priceEstimate: number | null (required, 0..10000000 if non-null)
+//   - imageDataUrl: string (required, <= 700000, safe raster image data URL)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: orders/{orderId} (Custom handicraft commission)
+// Document ID: Auto-generated ID
+// Fields:
+//   - customerId: string (required, == auth.uid on create, immutable)
+//   - customerName: string (required, 1..80)
+//   - artisanId: string | null (required, != customerId if non-null)
+//   - artisanName: string | null (required, 1..80 if non-null)
+//   - title: string (required, 2..100)
+//   - description: string (required, 0..1500)
+//   - category: string (required, one of 8 allowed categories)
+//   - dimensions: string (required, 0..120)
+//   - material: string (required, 0..120)
+//   - deadline: string (required, 0..40)
+//   - budget: number (required, > 0, <= 10000000)
+//   - imageDataUrl: string | null (required, <= 700000, safe raster image data URL if non-null)
+//   - status: string (required, 'New Request' | 'Accepted' | 'In Progress' | 'Ready to Deliver' | 'Completed' | 'Cancelled')
+//   - declinedBy: list<string> (required, size <= 200, append-only unique auth.uid per artisan)
+//   - agreedPrice: number | null (required, > 0, <= 10000000 if non-null)
+//   - paymentStatus: string (required, 'unpaid' | 'demo_paid')
+//   - paymentMethod: string | null (required, 'UPI' | 'Card' | 'COD' if non-null)
+//   - review: map | null (required, { rating: int 1..5, comment: string 0..800, createdAt: timestamp })
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Subcollection: orders/{orderId}/quotes/{artisanId}
+// Document ID: Artisan's Firebase Auth UID (one quote per artisan per order)
+// Fields:
+//   - artisanId: string (required, == path artisanId, immutable)
+//   - artisanName: string (required, 1..80)
+//   - artisanCraft: string (required, 0..100)
+//   - artisanCity: string (required, 0..100)
+//   - amount: number (required, > 0, <= 10000000)
+//   - turnaroundDays: number (required, >= 1, <= 365)
+//   - note: string (required, 0..600)
+//   - status: string (required, 'pending' | 'accepted' | 'declined' | 'withdrawn')
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Subcollection: orders/{orderId}/messages/{messageId} (Immutable chat)
+// Document ID: Auto-generated ID
+// Fields:
+//   - senderId: string (required, == auth.uid on create)
+//   - senderName: string (required, 1..80)
+//   - senderRole: string (required, 'customer' | 'artisan', verified against order)
+//   - text: string (required, 1..1000)
+//   - createdAt: timestamp (required)
+//
+// Subcollection: orders/{orderId}/updates/{updateId} (Build progress updates)
+// Document ID: Auto-generated ID
+// Fields:
+//   - authorId: string (required, == auth.uid on create)
+//   - authorName: string (required, 1..80)
+//   - note: string (required, 1..600)
+//   - imageDataUrl: string | null (required, <= 700000, safe raster image data URL if non-null)
+//   - stage: string (required, 1..40)
+//   - createdAt: timestamp (required)
+//
+// Collection: notifications/{notificationId}
+// Document ID: Auto-generated ID
+// Fields:
+//   - recipientId: string (required, 1..128, != actorId on create, immutable)
+//   - actorId: string (required, == auth.uid on create, immutable)
+//   - type: string (required, one of 8 allowed notification types)
+//   - orderId: string | null (required, 1..128 if non-null)
+//   - title: string (required, 1..100)
+//   - body: string (required, 0..300)
+//   - read: bool (required, false on create, only mutable field on update)
+//   - createdAt: timestamp (required, immutable)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasExactFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(val, minLen, maxLen) {
+      return val == null || isBoundedString(val, minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 200 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isEmailMatchingAuth(email) {
+      return !('email' in request.auth.token) ||
+             request.auth.token.email == null ||
+             email.lower() == request.auth.token.email.lower();
+    }
+
+    // Allows serverTimestamp() (== request.time) and Timestamp.now() with up to 5 min skew,
+    // while blocking backdated or far-future timestamps.
+    function isValidTimestamp(t) {
+      return t is timestamp &&
+             t >= request.time - duration.value(5, 'm') &&
+             t <= request.time + duration.value(5, 'm');
+    }
+
+    // O(1) prefix validation for inline raster image data URLs (blocks SVG XSS and non-image payloads).
+    function isValidImageDataUrl(val, maxLen) {
+      return val is string &&
+             val.size() >= 22 &&
+             val.size() <= maxLen &&
+             (
+               (val.size() >= 23 && val[0:23] == 'data:image/jpeg;base64,') ||
+               (val.size() >= 23 && val[0:23] == 'data:image/webp;base64,') ||
+               (val.size() >= 22 && val[0:22] == 'data:image/jpg;base64,') ||
+               (val.size() >= 22 && val[0:22] == 'data:image/png;base64,') ||
+               (val.size() >= 22 && val[0:22] == 'data:image/gif;base64,')
+             );
+    }
+
+    function isOptionalImageDataUrl(val, maxLen) {
+      return val == null || isValidImageDataUrl(val, maxLen);
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Woodwork',
+        'Pottery',
+        'Textiles',
+        'Jewellery',
+        'Painting',
+        'Metalwork',
+        'Leather',
+        'Other'
+      ];
+    }
+
+    function isValidOrderStatus(status) {
+      return status in [
+        'New Request',
+        'Accepted',
+        'In Progress',
+        'Ready to Deliver',
+        'Completed',
+        'Cancelled'
+      ];
+    }
+
+    function isValidPrice(val) {
+      return val is number && val > 0 && val <= 10000000;
+    }
+
+    function isValidNotificationType(t) {
+      return t in [
+        'quote_received',
+        'quote_accepted',
+        'quote_declined',
+        'status_updated',
+        'message',
+        'progress_update',
+        'review_received',
+        'payment_completed'
+      ];
+    }
+
+    function orderPath(orderId) {
+      return /databases/$(database)/documents/orders/$(orderId);
+    }
+
+    function quotePath(orderId, artisanId) {
+      return /databases/$(database)/documents/orders/$(orderId)/quotes/$(artisanId);
+    }
+
+    function orderExists(orderId) {
+      return exists(orderPath(orderId));
+    }
+
+    function getOrder(orderId) {
+      return get(orderPath(orderId)).data;
+    }
+
+    function isOrderParticipantOrBidder(orderId) {
+      return orderExists(orderId) && (
+        getOrder(orderId).customerId == request.auth.uid ||
+        getOrder(orderId).artisanId == request.auth.uid ||
+        exists(quotePath(orderId, request.auth.uid))
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasExactFields(data, [
+               'uid', 'email', 'displayName', 'role', 'isArtisan',
+               'craft', 'city', 'bio', 'avatarDataUrl', 'createdAt', 'updatedAt'
+             ]) &&
+             data.uid is string &&
+             data.uid == uid &&
+             isValidEmail(data.email) &&
+             isBoundedString(data.displayName, 1, 80) &&
+             data.role in ['customer', 'artisan'] &&
+             data.isArtisan is bool &&
+             isBoundedString(data.craft, 0, 100) &&
+             isBoundedString(data.city, 0, 100) &&
+             isBoundedString(data.bio, 0, 500) &&
+             isOptionalImageDataUrl(data.avatarDataUrl, 250000) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidMaker(data, uid) {
+      return hasExactFields(data, [
+               'uid', 'displayName', 'craft', 'city', 'bio', 'avatarDataUrl', 'updatedAt'
+             ]) &&
+             data.uid is string &&
+             data.uid == uid &&
+             isBoundedString(data.displayName, 1, 80) &&
+             isBoundedString(data.craft, 0, 100) &&
+             isBoundedString(data.city, 0, 100) &&
+             isBoundedString(data.bio, 0, 500) &&
+             isOptionalImageDataUrl(data.avatarDataUrl, 250000) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolioItem(data) {
+      return hasExactFields(data, [
+               'ownerId', 'artisanName', 'title', 'category',
+               'description', 'priceEstimate', 'imageDataUrl', 'createdAt'
+             ]) &&
+             isBoundedString(data.ownerId, 1, 128) &&
+             isBoundedString(data.artisanName, 1, 80) &&
+             isBoundedString(data.title, 1, 80) &&
+             isValidCategory(data.category) &&
+             isBoundedString(data.description, 0, 500) &&
+             (data.priceEstimate == null || (data.priceEstimate is number && data.priceEstimate >= 0 && data.priceEstimate <= 10000000)) &&
+             isValidImageDataUrl(data.imageDataUrl, 700000) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidReview(review) {
+      return review is map &&
+             hasExactFields(review, ['rating', 'comment', 'createdAt']) &&
+             review.rating is int &&
+             review.rating >= 1 &&
+             review.rating <= 5 &&
+             isBoundedString(review.comment, 0, 800) &&
+             review.createdAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return hasExactFields(data, [
+               'customerId', 'customerName', 'artisanId', 'artisanName',
+               'title', 'description', 'category', 'dimensions', 'material',
+               'deadline', 'budget', 'imageDataUrl', 'status', 'declinedBy',
+               'agreedPrice', 'paymentStatus', 'paymentMethod', 'review',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isBoundedString(data.customerId, 1, 128) &&
+             isBoundedString(data.customerName, 1, 80) &&
+             isOptionalBoundedString(data.artisanId, 1, 128) &&
+             isOptionalBoundedString(data.artisanName, 1, 80) &&
+             (
+               (data.artisanId == null && data.artisanName == null) ||
+               (data.artisanId != null && data.artisanName != null && data.artisanId != data.customerId)
+             ) &&
+             isBoundedString(data.title, 2, 100) &&
+             isBoundedString(data.description, 0, 1500) &&
+             isValidCategory(data.category) &&
+             isBoundedString(data.dimensions, 0, 120) &&
+             isBoundedString(data.material, 0, 120) &&
+             isBoundedString(data.deadline, 0, 40) &&
+             isValidPrice(data.budget) &&
+             isOptionalImageDataUrl(data.imageDataUrl, 700000) &&
+             isValidOrderStatus(data.status) &&
+             data.declinedBy is list &&
+             data.declinedBy.size() <= 200 &&
+             (data.agreedPrice == null || isValidPrice(data.agreedPrice)) &&
+             data.paymentStatus in ['unpaid', 'demo_paid'] &&
+             (data.paymentMethod == null || data.paymentMethod in ['UPI', 'Card', 'COD']) &&
+             (data.review == null || isValidReview(data.review)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data, artisanId) {
+      return hasExactFields(data, [
+               'artisanId', 'artisanName', 'artisanCraft', 'artisanCity',
+               'amount', 'turnaroundDays', 'note', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.artisanId is string &&
+             data.artisanId == artisanId &&
+             data.artisanId.size() >= 1 &&
+             data.artisanId.size() <= 128 &&
+             isBoundedString(data.artisanName, 1, 80) &&
+             isBoundedString(data.artisanCraft, 0, 100) &&
+             isBoundedString(data.artisanCity, 0, 100) &&
+             isValidPrice(data.amount) &&
+             data.turnaroundDays is number &&
+             data.turnaroundDays >= 1 &&
+             data.turnaroundDays <= 365 &&
+             isBoundedString(data.note, 0, 600) &&
+             data.status in ['pending', 'accepted', 'declined', 'withdrawn'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return hasExactFields(data, [
+               'senderId', 'senderName', 'senderRole', 'text', 'createdAt'
+             ]) &&
+             isBoundedString(data.senderId, 1, 128) &&
+             isBoundedString(data.senderName, 1, 80) &&
+             data.senderRole in ['customer', 'artisan'] &&
+             isBoundedString(data.text, 1, 1000) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidProgressUpdate(data) {
+      return hasExactFields(data, [
+               'authorId', 'authorName', 'note', 'imageDataUrl', 'stage', 'createdAt'
+             ]) &&
+             isBoundedString(data.authorId, 1, 128) &&
+             isBoundedString(data.authorName, 1, 80) &&
+             isBoundedString(data.note, 1, 600) &&
+             isOptionalImageDataUrl(data.imageDataUrl, 700000) &&
+             isBoundedString(data.stage, 1, 40) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return hasExactFields(data, [
+               'recipientId', 'actorId', 'type', 'orderId',
+               'title', 'body', 'read', 'createdAt'
+             ]) &&
+             isBoundedString(data.recipientId, 1, 128) &&
+             isBoundedString(data.actorId, 1, 128) &&
+             isValidNotificationType(data.type) &&
+             isOptionalBoundedString(data.orderId, 1, 128) &&
+             isBoundedString(data.title, 1, 100) &&
+             isBoundedString(data.body, 0, 300) &&
+             data.read is bool &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Order Update Transition Helpers
+    // ===============================================================
+
+    function canCustomerEditOrderDetails() {
+      return resource.data.customerId == request.auth.uid &&
+             resource.data.status == 'New Request' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'title', 'description', 'category', 'dimensions',
+               'material', 'deadline', 'budget', 'imageDataUrl', 'updatedAt'
+             ]);
+    }
+
+    function canCustomerCancelOrder() {
+      return resource.data.customerId == request.auth.uid &&
+             resource.data.status in ['New Request', 'Accepted'] &&
+             request.resource.data.status == 'Cancelled' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'status', 'updatedAt'
+             ]);
+    }
+
+    function canCustomerAcceptQuote(orderId) {
+      let nextArtisanId = request.resource.data.artisanId;
+      return resource.data.customerId == request.auth.uid &&
+             resource.data.status == 'New Request' &&
+             request.resource.data.status == 'Accepted' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'artisanId', 'artisanName', 'agreedPrice', 'status', 'updatedAt'
+             ]) &&
+             nextArtisanId is string &&
+             nextArtisanId != request.auth.uid &&
+             request.resource.data.artisanName is string &&
+             request.resource.data.agreedPrice is number &&
+             request.resource.data.agreedPrice > 0 &&
+             exists(quotePath(orderId, nextArtisanId)) &&
+             get(quotePath(orderId, nextArtisanId)).data.artisanId == nextArtisanId &&
+             get(quotePath(orderId, nextArtisanId)).data.status == 'pending' &&
+             get(quotePath(orderId, nextArtisanId)).data.amount == request.resource.data.agreedPrice;
+    }
+
+    function canArtisanAdvanceOrder() {
+      return resource.data.artisanId == request.auth.uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'status', 'updatedAt'
+             ]) &&
+             (
+               (resource.data.status == 'Accepted' && request.resource.data.status == 'In Progress') ||
+               (resource.data.status == 'In Progress' && request.resource.data.status == 'Ready to Deliver')
+             );
+    }
+
+    function canCustomerCompleteDemoCheckout() {
+      return resource.data.customerId == request.auth.uid &&
+             resource.data.status == 'Ready to Deliver' &&
+             request.resource.data.status == 'Completed' &&
+             request.resource.data.paymentStatus == 'demo_paid' &&
+             request.resource.data.paymentMethod in ['UPI', 'Card', 'COD'] &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'status', 'paymentStatus', 'paymentMethod', 'updatedAt'
+             ]);
+    }
+
+    function canCustomerSubmitReview() {
+      return resource.data.customerId == request.auth.uid &&
+             resource.data.status == 'Completed' &&
+             resource.data.review == null &&
+             request.resource.data.review != null &&
+             isValidTimestamp(request.resource.data.review.createdAt) &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'review', 'updatedAt'
+             ]);
+    }
+
+    function canArtisanDeclineOrder() {
+      let prev = resource.data.declinedBy;
+      let next = request.resource.data.declinedBy;
+      return resource.data.status == 'New Request' &&
+             resource.data.customerId != request.auth.uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'declinedBy', 'updatedAt'
+             ]) &&
+             next.hasAll(prev) &&
+             next.toSet().difference(prev.toSet()).hasOnly([request.auth.uid]) &&
+             (
+               (request.auth.uid in prev && next.size() == prev.size()) ||
+               (!(request.auth.uid in prev) && next.size() == prev.size() + 1)
+             );
+    }
+
+    function isValidOrderNotificationRelationship(orderId, recipientId) {
+      return orderExists(orderId) && (
+        (
+          getOrder(orderId).customerId == request.auth.uid &&
+          (getOrder(orderId).artisanId == recipientId || existsAfter(quotePath(orderId, recipientId)))
+        ) ||
+        (
+          (getOrder(orderId).artisanId == request.auth.uid || existsAfter(quotePath(orderId, request.auth.uid))) &&
+          getOrder(orderId).customerId == recipientId
+        )
+      );
+    }
+
+    // ===============================================================
+    // 1. users/{uid} — Private User Profile (Owner Only, No Listing)
+    // ===============================================================
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid) &&
+                       isValidUser(request.resource.data, uid) &&
+                       isEmailMatchingAuth(request.resource.data.email) &&
+                       isValidTimestamp(request.resource.data.createdAt) &&
+                       isValidTimestamp(request.resource.data.updatedAt);
+      allow update: if isOwner(uid) &&
+                       isValidUser(request.resource.data, uid) &&
+                       request.resource.data.uid == resource.data.uid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       (request.resource.data.email == resource.data.email || isEmailMatchingAuth(request.resource.data.email)) &&
+                       isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 2. makers/{uid} — Public Storefront (No Email/PII, No Stats)
+    // ===============================================================
+    match /makers/{uid} {
+      allow read: if true;
+      allow create: if isOwner(uid) &&
+                       isValidMaker(request.resource.data, uid) &&
+                       isValidTimestamp(request.resource.data.updatedAt);
+      allow update: if isOwner(uid) &&
+                       isValidMaker(request.resource.data, uid) &&
+                       request.resource.data.uid == resource.data.uid &&
+                       isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if isOwner(uid);
+    }
+
+    // ===============================================================
+    // 3. portfolioItems/{itemId} — Public Craft Gallery
+    // ===============================================================
+    match /portfolioItems/{itemId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+                       isValidPortfolioItem(request.resource.data) &&
+                       request.resource.data.ownerId == request.auth.uid &&
+                       isValidTimestamp(request.resource.data.createdAt);
+      allow update: if isAuthenticated() &&
+                       resource.data.ownerId == request.auth.uid &&
+                       isValidPortfolioItem(request.resource.data) &&
+                       request.resource.data.ownerId == resource.data.ownerId &&
+                       request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 4. orders/{orderId} — Custom Handicraft Commissions
+    // ===============================================================
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (
+        resource.data.customerId == request.auth.uid ||
+        resource.data.artisanId == request.auth.uid ||
+        resource.data.status == 'New Request'
+      );
+      allow create: if isAuthenticated() &&
+                       isValidOrder(request.resource.data) &&
+                       request.resource.data.customerId == request.auth.uid &&
+                       request.resource.data.artisanId == null &&
+                       request.resource.data.artisanName == null &&
+                       request.resource.data.status == 'New Request' &&
+                       request.resource.data.agreedPrice == null &&
+                       request.resource.data.paymentStatus == 'unpaid' &&
+                       request.resource.data.paymentMethod == null &&
+                       request.resource.data.review == null &&
+                       request.resource.data.declinedBy == [] &&
+                       isValidTimestamp(request.resource.data.createdAt) &&
+                       isValidTimestamp(request.resource.data.updatedAt);
+      allow update: if isAuthenticated() &&
+                       isValidOrder(request.resource.data) &&
+                       request.resource.data.customerId == resource.data.customerId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       isValidTimestamp(request.resource.data.updatedAt) &&
+                       (
+                         canCustomerEditOrderDetails() ||
+                         canCustomerCancelOrder() ||
+                         canCustomerAcceptQuote(orderId) ||
+                         canArtisanAdvanceOrder() ||
+                         canCustomerCompleteDemoCheckout() ||
+                         canCustomerSubmitReview() ||
+                         canArtisanDeclineOrder()
+                       );
+      allow delete: if isAuthenticated() &&
+                       resource.data.customerId == request.auth.uid &&
+                       resource.data.status in ['New Request', 'Cancelled'];
+
+      // -------------------------------------------------------------
+      // 5. orders/{orderId}/quotes/{artisanId}
+      // -------------------------------------------------------------
+      match /quotes/{artisanId} {
+        allow read: if isAuthenticated() && (
+          request.auth.uid == artisanId ||
+          (orderExists(orderId) && (
+            getOrder(orderId).customerId == request.auth.uid ||
+            getOrder(orderId).artisanId == request.auth.uid
+          ))
+        );
+        allow create: if isAuthenticated() &&
+                         request.auth.uid == artisanId &&
+                         isValidQuote(request.resource.data, artisanId) &&
+                         orderExists(orderId) &&
+                         getOrder(orderId).status == 'New Request' &&
+                         getOrder(orderId).customerId != request.auth.uid &&
+                         request.resource.data.status == 'pending' &&
+                         isValidTimestamp(request.resource.data.createdAt) &&
+                         isValidTimestamp(request.resource.data.updatedAt);
+        allow update: if isAuthenticated() &&
+                         isValidQuote(request.resource.data, artisanId) &&
+                         request.resource.data.artisanId == resource.data.artisanId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         isValidTimestamp(request.resource.data.updatedAt) &&
+                         orderExists(orderId) &&
+                         resource.data.status == 'pending' &&
+                         (
+                           (
+                             request.auth.uid == artisanId &&
+                             getOrder(orderId).status == 'New Request' &&
+                             request.resource.data.status in ['pending', 'withdrawn'] &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                               'amount', 'turnaroundDays', 'note', 'status', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             getOrder(orderId).customerId == request.auth.uid &&
+                             (
+                               (request.resource.data.status == 'accepted' && getOrder(orderId).status in ['New Request', 'Accepted']) ||
+                               (request.resource.data.status == 'declined' && getOrder(orderId).status in ['New Request', 'Accepted', 'Cancelled'])
+                             ) &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                               'status', 'updatedAt'
+                             ])
+                           )
+                         );
+        allow delete: if isAuthenticated() &&
+                         request.auth.uid == artisanId &&
+                         resource.data.status == 'pending';
+      }
+
+      // -------------------------------------------------------------
+      // 6. orders/{orderId}/messages/{messageId} (Immutable)
+      // -------------------------------------------------------------
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() &&
+                       isOrderParticipantOrBidder(orderId);
+        allow create: if isAuthenticated() &&
+                         isOrderParticipantOrBidder(orderId) &&
+                         isValidMessage(request.resource.data) &&
+                         request.resource.data.senderId == request.auth.uid &&
+                         (
+                           (request.resource.data.senderRole == 'customer' && getOrder(orderId).customerId == request.auth.uid) ||
+                           (request.resource.data.senderRole == 'artisan' && getOrder(orderId).customerId != request.auth.uid)
+                         ) &&
+                         isValidTimestamp(request.resource.data.createdAt);
+        allow update, delete: if false;
+      }
+
+      // -------------------------------------------------------------
+      // 7. orders/{orderId}/updates/{updateId} (No Update)
+      // -------------------------------------------------------------
+      match /updates/{updateId} {
+        allow read: if isAuthenticated() &&
+                       orderExists(orderId) &&
+                       (
+                         getOrder(orderId).customerId == request.auth.uid ||
+                         getOrder(orderId).artisanId == request.auth.uid
+                       );
+        allow create: if isAuthenticated() &&
+                         orderExists(orderId) &&
+                         getOrder(orderId).artisanId == request.auth.uid &&
+                         getOrder(orderId).status in ['Accepted', 'In Progress', 'Ready to Deliver'] &&
+                         isValidProgressUpdate(request.resource.data) &&
+                         request.resource.data.authorId == request.auth.uid &&
+                         isValidTimestamp(request.resource.data.createdAt);
+        allow update: if false;
+        allow delete: if isAuthenticated() &&
+                         resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // ===============================================================
+    // 8. notifications/{notificationId}
+    // ===============================================================
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+                     resource.data.recipientId == request.auth.uid;
+      allow create: if isAuthenticated() &&
+                       isValidNotification(request.resource.data) &&
+                       request.resource.data.actorId == request.auth.uid &&
+                       request.resource.data.read == false &&
+                       request.resource.data.recipientId != request.auth.uid &&
+                       (
+                         request.resource.data.orderId == null ||
+                         isValidOrderNotificationRelationship(request.resource.data.orderId, request.resource.data.recipientId)
+                       ) &&
+                       isValidTimestamp(request.resource.data.createdAt);
+      allow update: if isAuthenticated() &&
+                       resource.data.recipientId == request.auth.uid &&
+                       isValidNotification(request.resource.data) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+                       request.resource.data.read is bool;
+      allow delete: if isAuthenticated() &&
+                       resource.data.recipientId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 9. Default Deny Catch-All
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,28 +1,191 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  font-family: 'DM Sans', sans-serif;
-  color: #1e1b4b;
-  background: #f8f7fc;
+  color-scheme: light;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  color: #1d1815;
+  background-color: #f6f1e9;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
-button, input, textarea, select { font: inherit; }
-button { cursor: pointer; }
-::selection { background: #dfd8ff; color: #30227c; }
+* {
+  box-sizing: border-box;
+}
 
-.font-display { font-family: 'Manrope', sans-serif; }
-.glass-card { background: rgba(255,255,255,.92); border: 1px solid rgba(230,226,245,.9); box-shadow: 0 14px 40px rgba(58,42,126,.07); }
-.gradient-button { background: linear-gradient(135deg,#6049db 0%,#4933bd 100%); box-shadow: 0 8px 18px rgba(79,60,201,.2); }
-.gradient-button:hover { background: linear-gradient(135deg,#513bc9 0%,#3e2aa8 100%); transform: translateY(-1px); }
-.subtle-grid { background-image: radial-gradient(rgba(79,60,201,.13) .7px, transparent .7px); background-size: 15px 15px; }
-.fade-up { animation: fade-up .45s ease both; }
-@keyframes fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-input[type="range"] { accent-color: #4f3cc9; }
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background-color: #f6f1e9;
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(184, 83, 50, 0.06), transparent 36%),
+    radial-gradient(circle at 88% 18%, rgba(53, 83, 66, 0.05), transparent 32%);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: #f6dfd4;
+  color: #7d321b;
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+}
+
+.editorial-card {
+  background: rgba(255, 253, 249, 0.96);
+  border: 1px solid #e2d7c6;
+  box-shadow: 0 12px 32px -22px rgba(29, 24, 21, 0.16);
+}
+
+.editorial-btn-primary {
+  background: #b85332;
+  color: #fffdf9;
+  box-shadow: 0 10px 22px -12px rgba(184, 83, 50, 0.6);
+}
+
+.editorial-btn-primary:hover:not(:disabled) {
+  background: #9c4124;
+  transform: translateY(-1px);
+}
+
+.editorial-btn-dark {
+  background: #1d1815;
+  color: #fffdf9;
+}
+
+.editorial-btn-dark:hover:not(:disabled) {
+  background: #332a25;
+  transform: translateY(-1px);
+}
+
+.paper-dots {
+  background-image: radial-gradient(rgba(29, 24, 21, 0.11) 0.75px, transparent 0.75px);
+  background-size: 18px 18px;
+}
+
+/* Native <dialog> modal scroll containment and backdrop styling */
+dialog:modal {
+  overscroll-behavior: contain;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  max-width: min(100vw - 2rem, 36rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+}
+
+dialog.modal-wide:modal {
+  max-width: min(100vw - 2rem, 48rem);
+}
+
+dialog::backdrop {
+  background: rgba(29, 24, 21, 0.48);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog:not([open]) {
+  display: none;
+}
+
+/* Native popover dropdown positioning with safe progressive enhancement */
+[popover].gb-popover {
+  border: 1px solid #e2d7c6;
+  background: #fffdf9;
+  box-shadow: 0 24px 54px -20px rgba(29, 24, 21, 0.25);
+}
+
+@supports (position-area: block-end) {
+  [popover].gb-popover {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* Non-intrusive post-interaction validation */
+input:user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: #b42318;
+  box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.12);
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #b85332;
+  outline-offset: 2px;
+}
+
+.field-input {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #d7cab5;
+  background: #fffdf9;
+  padding: 0.7rem 0.9rem;
+  font-size: max(1rem, 0.9rem);
+  color: #1d1815;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.field-input::placeholder {
+  color: #9b8c7e;
+}
+
+.field-input:focus {
+  border-color: #b85332;
+  box-shadow: 0 0 0 3px rgba(184, 83, 50, 0.12);
+  outline: none;
+}
+
+.fade-up {
+  animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .fade-up {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
